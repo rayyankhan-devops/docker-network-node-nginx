@@ -1,0 +1,127 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Docker Networking Demo — Rasa CloudOps</title>
+    <link rel="stylesheet" href="style.css">
+</head>
+<body>
+    <main class="dashboard">
+        <header class="header">
+            <div class="brand-row">
+                <span class="eyebrow">RASA CLOUDOPS &bull; 2-TIER DOCKER NETWORKING</span>
+                <span class="status-pill status-idle" id="connection-badge">
+                    <span class="dot"></span>
+                    <span id="connection-badge-text">Not Tested Yet</span>
+                </span>
+            </div>
+            <h1>Docker Networking Demo</h1>
+            <p class="subtitle">
+                Test how an <strong>Nginx frontend</strong> container communicates with an isolated
+                <strong>Node.js backend</strong> container across Docker networks.
+            </p>
+        </header>
+
+        <section class="grid">
+            <!-- Frontend Container Card -->
+            <article class="card">
+                <div class="card-header">
+                    <h2>Frontend Container</h2>
+                    <span class="tag tag-frontend">Nginx Alpine</span>
+                </div>
+                <dl class="info-list">
+                    <div class="info-row">
+                        <dt>Serving Role</dt>
+                        <dd>Static UI &amp; Reverse Proxy</dd>
+                    </div>
+                    <div class="info-row">
+                        <dt>Host Origin</dt>
+                        <dd id="frontend-origin">—</dd>
+                    </div>
+                    <div class="info-row">
+                        <dt>Container Port</dt>
+                        <dd>80 (HTTP)</dd>
+                    </div>
+                    <div class="info-row">
+                        <dt>Proxy Target</dt>
+                        <dd><code>/api/ &rarr; http://backend:3000</code></dd>
+                    </div>
+                    <div class="info-row">
+                        <dt>Docker DNS</dt>
+                        <dd><code>127.0.0.11</code></dd>
+                    </div>
+                    <div class="info-row">
+                        <dt>Page Loaded</dt>
+                        <dd id="page-loaded-at">—</dd>
+                    </div>
+                </dl>
+            </article>
+
+            <!-- Backend Connection Status Card -->
+            <article class="card">
+                <div class="card-header">
+                    <h2>Backend Connection</h2>
+                    <span class="tag tag-backend">Express API :3000</span>
+                </div>
+
+                <div class="status-box status-box-idle" id="status-box" role="status" aria-live="polite">
+                    <div class="status-title" id="status-title">Ready to Test Connection</div>
+                    <p class="status-message" id="status-message">
+                        Click <strong>Fetch Backend Data</strong> to send a request to <code>/api/info</code>
+                        through the Nginx reverse proxy.
+                    </p>
+                </div>
+
+                <div class="action-row">
+                    <button type="button" id="fetch-btn" class="btn-primary">
+                        Fetch Backend Data
+                    </button>
+                    <span class="latency" id="request-meta"></span>
+                </div>
+            </article>
+        </section>
+
+        <!-- Backend JSON Response Card -->
+        <section class="card response-card">
+            <div class="card-header">
+                <h2>Backend Response</h2>
+                <span class="tag tag-neutral" id="response-status-tag">Waiting</span>
+            </div>
+
+            <div class="parsed-fields" id="parsed-fields" hidden>
+                <div class="field-tile">
+                    <span class="field-label">Application</span>
+                    <span class="field-value" id="resp-app">—</span>
+                </div>
+                <div class="field-tile">
+                    <span class="field-label">Service</span>
+                    <span class="field-value" id="resp-service">—</span>
+                </div>
+                <div class="field-tile">
+                    <span class="field-label">Runtime</span>
+                    <span class="field-value" id="resp-runtime">—</span>
+                </div>
+                <div class="field-tile">
+                    <span class="field-label">Node.js Version</span>
+                    <span class="field-value" id="resp-node">—</span>
+                </div>
+                <div class="field-tile">
+                    <span class="field-label">Backend Container ID</span>
+                    <span class="field-value mono" id="resp-hostname">—</span>
+                </div>
+                <div class="field-tile">
+                    <span class="field-label">Timestamp</span>
+                    <span class="field-value mono" id="resp-timestamp">—</span>
+                </div>
+            </div>
+
+            <pre class="json-viewer" id="json-output">{
+  "hint": "Click 'Fetch Backend Data' to inspect the live response from /api/info"
+}</pre>
+        </section>
+    </main>
+
+    <script src="script.js"></script>
+</body>
+</html>

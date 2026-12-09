@@ -1,0 +1,219 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+BACKEND_DIR="$ROOT_DIR/backend"
+FRONTEND_SITE_DIR="$ROOT_DIR/frontend/site"
+BACKEND_PORT=3000
+FRONTEND_PORT="${FRONTEND_PORT:-8081}"
+
+PIDS=()
+TMP_DIR=""
+
+usage() {
+  cat <<EOF
+Usage: ./run <back|front|both|stop>
+
+Commands:
+  back   Run the Node.js Express backend (http://localhost:${BACKEND_PORT})
+  front  Run the Nginx frontend proxy (http://localhost:${FRONTEND_PORT})
+  both   Run both backend and frontend together
+  stop   Stop running local backend and frontend processes
+
+Environment variables:
+  FRONTEND_PORT  Local port for Nginx frontend (default: 8081)
+EOF
+}
+
+cleanup() {
+  local exit_code=$?
+  trap - EXIT INT TERM
+  if [[ ${#PIDS[@]} -gt 0 ]]; then
+    for pid in "${PIDS[@]}"; do
+      if kill -0 "$pid" 2>/dev/null; then
+        kill "$pid" 2>/dev/null || true
+        wait "$pid" 2>/dev/null || true
+      fi
+    done
+  fi
+  if [[ -n "$TMP_DIR" && -d "$TMP_DIR" ]]; then
+    rm -rf "$TMP_DIR"
+  fi
+  exit "$exit_code"
+}
+
+trap cleanup EXIT INT TERM
+
+find_nginx() {
+  if command -v nginx >/dev/null 2>&1; then
+    command -v nginx
+  elif [[ -x /usr/local/bin/nginx ]]; then
+    echo "/usr/local/bin/nginx"
+  elif [[ -x /opt/homebrew/bin/nginx ]]; then
+    echo "/opt/homebrew/bin/nginx"
+  else
+    echo "Error: nginx binary not found in PATH, /usr/local/bin, or /opt/homebrew/bin." >&2
+    exit 1
+  fi
+}
+
+find_mime_types() {
+  local candidates=(
+    "/usr/local/etc/nginx/mime.types"
+    "/opt/homebrew/etc/nginx/mime.types"
+    "/etc/nginx/mime.types"
+  )
+  for path in "${candidates[@]}"; do
+    if [[ -f "$path" ]]; then
+      echo "$path"
+      return 0
+    fi
+  done
+  echo "Error: could not locate nginx mime.types." >&2
+  exit 1
+}
+
+check_port_free() {
+  local port="$1"
+  local name="$2"
+  if command -v lsof >/dev/null 2>&1 && lsof -iTCP:"$port" -sTCP:LISTEN >/dev/null 2>&1; then
+    echo "Error: port $port is already in use (needed for $name)." >&2
+    echo "Run './run stop' or override FRONTEND_PORT (for frontend)." >&2
+    exit 1
+  fi
+}
+
+stop_port() {
+  local port="$1"
+  local name="$2"
+  local expected="$3"
+  local pids
+  pids="$(lsof -tiTCP:"$port" -sTCP:LISTEN 2>/dev/null || true)"
+  if [[ -z "$pids" ]]; then
+    echo "[$name] Not running on port $port."
+    return 0
+  fi
+
+  local stopped=0
+  for pid in $pids; do
+    local cmd
+    cmd="$(ps -p "$pid" -o args= 2>/dev/null || true)"
+    [[ -z "$cmd" ]] && continue
+    if [[ "$cmd" == *"$expected"* ]]; then
+      kill "$pid" 2>/dev/null || true
+      stopped=1
+    else
+      echo "[$name] Skipping non-$expected PID $pid on port $port ($cmd)"
+    fi
+  done
+
+  if [[ "$stopped" -eq 1 ]]; then
+    sleep 0.5
+    echo "[$name] Stopped (port $port)."
+  fi
+}
+
+stop_all() {
+  stop_port "$BACKEND_PORT" "backend" "node"
+  stop_port "$FRONTEND_PORT" "frontend" "nginx"
+}
+
+start_backend() {
+  check_port_free "$BACKEND_PORT" "backend"
+  if [[ ! -d "$BACKEND_DIR/node_modules" ]]; then
+    echo "[backend] Installing dependencies..."
+    (cd "$BACKEND_DIR" && npm install)
+  fi
+  echo "[backend] Starting Node.js Express API on http://localhost:${BACKEND_PORT}"
+  (cd "$BACKEND_DIR" && exec node server.js) &
+  PIDS+=($!)
+}
+
+start_frontend() {
+  check_port_free "$FRONTEND_PORT" "frontend"
+  local nginx_bin mime_types
+  nginx_bin="$(find_nginx)"
+  mime_types="$(find_mime_types)"
+
+  TMP_DIR="$(mktemp -d)"
+  mkdir -p "$TMP_DIR/client_body" "$TMP_DIR/proxy" "$TMP_DIR/fastcgi" "$TMP_DIR/uwsgi" "$TMP_DIR/scgi"
+
+  cat >"$TMP_DIR/nginx.conf" <<EOF
+worker_processes 1;
+pid $TMP_DIR/nginx.pid;
+
+events {
+    worker_connections 1024;
+}
+
+http {
+    include $mime_types;
+    default_type application/octet-stream;
+
+    access_log $TMP_DIR/access.log;
+    error_log  $TMP_DIR/error.log;
+
+    client_body_temp_path $TMP_DIR/client_body;
+    proxy_temp_path       $TMP_DIR/proxy;
+    fastcgi_temp_path     $TMP_DIR/fastcgi;
+    uwsgi_temp_path       $TMP_DIR/uwsgi;
+    scgi_temp_path        $TMP_DIR/scgi;
+
+    server {
+        listen ${FRONTEND_PORT};
+        server_name localhost;
+
+        root $FRONTEND_SITE_DIR;
+        index index.html;
+
+        location / {
+            try_files \$uri \$uri/ /index.html;
+        }
+
+        location /api/ {
+            proxy_pass http://127.0.0.1:${BACKEND_PORT};
+            proxy_set_header Host \$host;
+            proxy_set_header X-Real-IP \$remote_addr;
+        }
+    }
+}
+EOF
+
+  echo "[frontend] Starting Nginx on http://localhost:${FRONTEND_PORT} (proxying /api/ -> 127.0.0.1:${BACKEND_PORT})"
+  "$nginx_bin" -c "$TMP_DIR/nginx.conf" -g "daemon off;" &
+  PIDS+=($!)
+}
+
+if [[ $# -ne 1 ]]; then
+  usage
+  exit 1
+fi
+
+case "$1" in
+  back)
+    start_backend
+    ;;
+  front)
+    start_frontend
+    ;;
+  both)
+    start_backend
+    start_frontend
+    ;;
+  stop)
+    stop_all
+    exit 0
+    ;;
+  -h|--help)
+    usage
+    exit 0
+    ;;
+  *)
+    echo "Unknown command: $1" >&2
+    usage
+    exit 1
+    ;;
+esac
+
+echo "Press Ctrl+C to stop."
+wait

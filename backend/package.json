@@ -1,0 +1,12 @@
+{
+  "name": "docker-networking-demo-backend",
+  "version": "1.0.0",
+  "description": "Simple Express REST API backend for the Rasa CloudOps 2-tier Docker networking demo",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js"
+  },
+  "dependencies": {
+    "express": "^4.21.2"
+  }
+}
