@@ -1,186 +1,168 @@
-# Docker Networking Demo (2-Tier Nginx + Node.js) — Rasa CloudOps
+# 3-Tier Docker Storage & Networking Demo (Nginx + Node.js + MySQL)
 
-A beginner-friendly, hands-on demonstration of **Docker container networking** using two independent containers:
-
-- **Frontend (`frontend`)**: Nginx Alpine serving a static dashboard and reverse-proxying `/api/` requests to `http://backend:3000`.
-- **Backend (`backend`)**: Node.js + Express REST API listening on `0.0.0.0:3000` (never exposed directly to the host).
+A hands-on tutorial project showing **Docker Storage** (ephemeral container layer, named volumes, bind mounts) and **Docker Bridge Networking** (3-tier isolation + Docker Compose).
 
 ---
 
-## Architecture Overview
+## Architecture
 
 ```text
-Browser (Host)
+Browser (Host :8080)
    │
-   │  http://localhost:8080
-   ▼
-┌────────────────────────────┐
-│  frontend (Nginx Alpine)   │  Port 80 published as 8080:80
-│  Static UI + /api/ Proxy   │
-└─────────────┬──────────────┘
-              │  http://backend:3000 (via Docker DNS 127.0.0.11)
-              ▼
-┌────────────────────────────┐
-│  backend (Node.js Express) │  Port 3000 (internal only, NOT published)
-│  GET /, /health, /api/info │
-└────────────────────────────┘
+   ▼  [frontend-net (bridge)]
+┌──────────────────────────┐
+│ frontend (Nginx Alpine)  │  Port 8080:80
+└────────────┬─────────────┘
+             │  http://backend:3000
+             ▼
+┌──────────────────────────┐
+│ backend (Node.js + API)  │  Port 3000 (internal)
+└────────────┬─────────────┘
+             │  [backend-net (bridge)]
+             ▼  mysql:3306
+┌──────────────────────────┐
+│ mysql (MySQL 8.0)        │  /var/lib/mysql ──► Volume: mysql_data
+└──────────────────────────┘
 ```
 
-### Why `nginx.conf` uses `resolver 127.0.0.11` and a variable
-
-By default, if `proxy_pass http://backend:3000;` is written statically, Nginx tries to resolve `backend` **at startup** and refuses to start if `backend` is not reachable yet.  
-By configuring:
-
-```nginx
-resolver 127.0.0.11 valid=5s ipv6=off;
-set $backend_upstream http://backend:3000;
-proxy_pass $backend_upstream;
-```
-
-1. Nginx starts cleanly even when `frontend` and `backend` are on **separate networks**.
-2. Each request resolves `backend` dynamically through Docker's embedded DNS server (`127.0.0.11`).
-3. Once both containers are connected to the same custom bridge network, requests immediately start succeeding without restarting Nginx.
+- **Frontend (`frontend/`)**: Nginx serving static dashboard + `/api/` reverse proxy.
+- **Backend (`backend/`)**: Node.js + Express REST API (`/api/info`, `/api/notes`).
+- **Database (`mysql/`)**: Separate MySQL 8.0 Dockerfile + `init.sql` schema & seed row.
 
 ---
 
-## Project Structure
+## What Is Docker Storage?
 
-```text
-docker-networking-demo/
-├── frontend/
-│   ├── Dockerfile
-│   ├── nginx.conf
-│   └── site/
-│       ├── index.html
-│       ├── style.css
-│       └── script.js
-├── backend/
-│   ├── Dockerfile
-│   ├── package.json
-│   └── server.js
-└── README.md
-```
+By default, every container has a **writable layer** on top of its read-only image layers:
+- When you **delete** a container (`docker rm -f mysql`), that writable layer is **deleted permanently** — your database data disappears.
 
----
+Docker gives you 3 storage types to keep or share data outside that container layer:
 
-## Step-by-Step Networking Demonstration
+1. **Named Volumes (`-v mysql_data:/var/lib/mysql`)** — *Best for databases*
+   - Managed by Docker (`/var/lib/docker/volumes/...`).
+   - Survives container deletion (`docker rm -f mysql` or `docker compose down`).
+   - Easy to back up, inspect (`docker volume inspect`), and share between containers.
 
-Run all commands from inside the `docker-networking-demo/` directory:
+2. **Bind Mounts (`-v $(pwd)/frontend/site:/usr/share/nginx/html:ro`)** — *Best for local code/configs*
+   - Maps a specific host folder or file directly into the container.
+   - Edits on your Mac/PC appear immediately inside the running container without rebuilding.
 
-```bash
-cd docker-networking-demo
-```
-
-### PHASE 1 — BUILD (Build Images Separately)
-
-Build the frontend and backend Docker images independently:
-
-```bash
-# 1. Build the frontend (Nginx) image
-docker build -t rasa-demo-frontend ./frontend
-
-# 2. Build the backend (Node.js) image
-docker build -t rasa-demo-backend ./backend
-```
-
-Verify both images exist:
-
-```bash
-docker images | grep rasa-demo
-```
+3. **tmpfs Mounts (`--tmpfs /tmp`)** — *In-memory only (Linux)*
+   - Stored in RAM; never written to disk; disappears when the container stops.
 
 ---
 
-### PHASE 2 — ISOLATED NETWORKS (Demonstrate Communication Failure)
+## Option 1 — Run One-by-One with Docker CLI (Tutorial Flow)
 
-Create two **separate** custom bridge networks so the containers cannot see each other:
-
+### Step 1: Build All 3 Images
 ```bash
-docker network create frontend-net
-docker network create backend-net
+docker build -t demo-mysql:v1 ./mysql
+docker build -t demo-backend:v1 ./backend
+docker build -t demo-frontend:v1 ./frontend
 ```
 
-Start each container on its own isolated network (notice the backend does **not** publish `-p 3000:3000` to the host):
-
+### Step 2: Create 2 Isolated Bridge Networks
 ```bash
-# Run backend on backend-net only (no host port exposed)
-docker run -d --name backend --network backend-net rasa-demo-backend
-
-# Run frontend on frontend-net only (expose port 80 on host port 8080)
-docker run -d --name frontend --network frontend-net -p 8080:80 rasa-demo-frontend
+docker network create --driver bridge frontend-net
+docker network create --driver bridge backend-net
 ```
 
-Verify the network isolation:
-
+### Step 3: Storage FAILURE Demo (MySQL WITHOUT a Volume)
 ```bash
-docker network inspect frontend-net --format '{{range .Containers}}{{.Name}} {{end}}'
-docker network inspect backend-net --format '{{range .Containers}}{{.Name}} {{end}}'
+# Run MySQL WITHOUT -v (uses ephemeral container layer)
+docker run -d --name mysql --network backend-net demo-mysql:v1
+
+# Run Backend on backend-net, then attach to frontend-net
+docker run -d --name backend --network backend-net demo-backend:v1
+docker network connect frontend-net backend
+
+# Run Frontend on frontend-net
+docker run -d --name frontend --network frontend-net -p 8080:80 demo-frontend:v1
+```
+1. Open **http://localhost:8080** and save a note (e.g., `"No volume test"`).
+2. Delete & recreate `mysql`:
+   ```bash
+   docker rm -f mysql
+   docker run -d --name mysql --network backend-net demo-mysql:v1
+   ```
+3. Wait ~15s and click **Refresh** in the UI — **your note is GONE!**
+
+### Step 4: Storage PERSISTENCE Demo (MySQL WITH a Named Volume)
+```bash
+docker rm -f mysql
+docker volume create mysql_data
+docker volume ls
+
+docker run -d \
+  --name mysql \
+  --network backend-net \
+  -v mysql_data:/var/lib/mysql \
+  demo-mysql:v1
+```
+1. Open **http://localhost:8080** and save a note (e.g., `"Saved in mysql_data"`).
+2. Delete & recreate `mysql` using the **same volume**:
+   ```bash
+   docker rm -f mysql
+   docker run -d \
+     --name mysql \
+     --network backend-net \
+     -v mysql_data:/var/lib/mysql \
+     demo-mysql:v1
+   ```
+3. Wait ~15s and click **Refresh** — **your note is STILL THERE!**
+
+### Step 5: Inspect Storage & Verify 3-Tier Network Isolation
+```bash
+# Inspect the volume
+docker volume inspect mysql_data
+
+# Frontend CANNOT reach MySQL directly (only backend-net has mysql)
+docker exec frontend sh -c "nc -zv mysql 3306 || echo Blocked by network isolation"
+
+# Backend CAN reach MySQL on backend-net
+docker exec backend sh -c "nc -zv mysql 3306"
 ```
 
-Now test the application:
-
-1. Open **http://localhost:8080** in your browser.
-2. Click **Fetch Backend Data**.
-3. **Expected result**: The UI displays **Backend Unreachable (`502 Bad Gateway`)** because `frontend` is on `frontend-net` and Docker DNS (`127.0.0.11`) cannot resolve `backend` on `backend-net`.
-
-You can also verify from the terminal:
-
+### Step 6: Bind Mount Demo (Live Frontend Edit Without Rebuild)
 ```bash
-curl -i http://localhost:8080/api/info
-# Returns HTTP/1.1 502 Bad Gateway
+docker rm -f frontend
+docker run -d \
+  --name frontend \
+  --network frontend-net \
+  -p 8080:80 \
+  -v "$(pwd)/frontend/site:/usr/share/nginx/html:ro" \
+  demo-frontend:v1
 ```
+Edit `frontend/site/index.html` locally and refresh **http://localhost:8080** — changes appear immediately.
 
----
-
-### PHASE 3 — SHARED CUSTOM BRIDGE NETWORK (Demonstrate Success)
-
-Create a shared custom bridge network and attach **both** containers to it without restarting them:
-
+### Step 7: Cleanup CLI Demo
 ```bash
-# 1. Create a shared custom bridge network
-docker network create app-net
-
-# 2. Connect both containers to the shared network
-docker network connect app-net backend
-docker network connect app-net frontend
-```
-
-Inspect `app-net` to confirm both containers are now attached:
-
-```bash
-docker network inspect app-net --format '{{range .Containers}}{{.Name}} ({{.IPv4Address}})  {{end}}'
-```
-
-Now return to **http://localhost:8080** and click **Fetch Backend Data** again (wait ~5 seconds if you just clicked it so Nginx's 5s DNS cache refreshes):
-
-- **Expected result**: Status turns green (**Connected**), and the backend JSON response card displays live data from `backend:3000`:
-  - `application`: `"Docker Networking Demo"`
-  - `service`: `"backend-api"`
-  - `runtime`: `"Node.js"`
-  - `nodeVersion`
-  - `containerHostname`
-  - `timestamp`
-  - `message`
-
-You can also verify from the terminal:
-
-```bash
-curl -s http://localhost:8080/api/info
-```
-
-And check the backend container logs to see the proxied request arriving:
-
-```bash
-docker logs backend
+docker rm -f frontend backend mysql
+docker network rm frontend-net backend-net
+docker volume rm mysql_data
 ```
 
 ---
 
-### PHASE 4 — CLEANUP
+## Option 2 — Run Everything with Docker Compose
 
-Remove the demo containers and networks when finished:
+Start all 3 tiers, both bridge networks, and the persistent volume in one command:
 
 ```bash
-docker rm -f frontend backend
-docker network rm frontend-net backend-net app-net
+docker compose up -d --build
+docker compose ps
 ```
+
+Open **http://localhost:8080**, add notes, then test persistence with Compose:
+
+```bash
+# Stops & removes containers + networks, KEEPS mysql_data volume:
+docker compose down
+
+# Recreates everything — your notes are still there:
+docker compose up -d
+
+# Removes containers, networks, AND deletes mysql_data volume:
+docker compose down -v
+```
+

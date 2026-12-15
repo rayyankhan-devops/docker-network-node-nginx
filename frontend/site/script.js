@@ -9,6 +9,15 @@ const responseStatusTag = document.getElementById("response-status-tag");
 const parsedFields = document.getElementById("parsed-fields");
 const jsonOutput = document.getElementById("json-output");
 
+const noteForm = document.getElementById("note-form");
+const noteInput = document.getElementById("note-input");
+const saveNoteBtn = document.getElementById("save-note-btn");
+const refreshNotesBtn = document.getElementById("refresh-notes-btn");
+const clearNotesBtn = document.getElementById("clear-notes-btn");
+const notesCountTag = document.getElementById("notes-count-tag");
+const notesStatus = document.getElementById("notes-status");
+const notesList = document.getElementById("notes-list");
+
 document.getElementById("frontend-origin").textContent = window.location.origin;
 document.getElementById("page-loaded-at").textContent = new Date().toLocaleTimeString();
 
@@ -27,27 +36,85 @@ function setConnectionState(state, badgeLabel, title, message, tagLabel) {
 }
 
 function renderParsedFields(data) {
-    document.getElementById("resp-app").textContent = data.application || "—";
-    document.getElementById("resp-service").textContent = data.service || "—";
-    document.getElementById("resp-runtime").textContent = data.runtime || "—";
-    document.getElementById("resp-node").textContent = data.nodeVersion || "—";
+    const db = data.database || {};
     document.getElementById("resp-hostname").textContent = data.containerHostname || "—";
-    document.getElementById("resp-timestamp").textContent = data.timestamp || "—";
+    document.getElementById("resp-node").textContent = data.nodeVersion || "—";
+    document.getElementById("resp-db-status").textContent = db.connected
+        ? "Connected"
+        : `Disconnected (${db.error || "unreachable"})`;
+    document.getElementById("resp-db-host").textContent = db.host || "—";
+    document.getElementById("resp-db-version").textContent = db.mysqlVersion || "—";
+    document.getElementById("resp-note-count").textContent =
+        typeof db.noteCount === "number" ? String(db.noteCount) : "—";
     parsedFields.hidden = false;
+}
+
+function renderNotes(notes) {
+    notesList.innerHTML = "";
+    notesCountTag.textContent = `${notes.length} note${notes.length === 1 ? "" : "s"}`;
+
+    if (notes.length === 0) {
+        const empty = document.createElement("li");
+        empty.className = "note-item";
+        empty.textContent = "No notes stored in MySQL yet.";
+        notesList.appendChild(empty);
+        return;
+    }
+
+    for (const note of notes) {
+        const li = document.createElement("li");
+        li.className = "note-item";
+
+        const text = document.createElement("span");
+        text.textContent = `#${note.id}: ${note.message}`;
+
+        const meta = document.createElement("span");
+        meta.className = "note-meta";
+        meta.textContent = new Date(note.created_at).toLocaleString();
+
+        li.appendChild(text);
+        li.appendChild(meta);
+        notesList.appendChild(li);
+    }
+}
+
+async function loadNotes() {
+    try {
+        const response = await fetch("/api/notes", {
+            headers: { Accept: "application/json" },
+            cache: "no-store",
+        });
+        const data = await response.json();
+        if (!response.ok) {
+            notesCountTag.className = "tag tag-error";
+            notesCountTag.textContent = "DB Offline";
+            notesStatus.textContent = `Could not load notes: ${data.error || response.status}`;
+            notesList.innerHTML = "";
+            return;
+        }
+        notesCountTag.className = "tag tag-success";
+        notesStatus.textContent =
+            "Loaded directly from MySQL. Delete & recreate the mysql container, then click Refresh to verify persistence.";
+        renderNotes(data.notes || []);
+    } catch (err) {
+        notesCountTag.className = "tag tag-error";
+        notesCountTag.textContent = "Error";
+        notesStatus.textContent = `Failed to reach backend: ${err.message}`;
+    }
 }
 
 async function fetchBackendData() {
     const startedAt = performance.now();
     fetchBtn.disabled = true;
-    fetchBtn.textContent = "Fetching...";
+    fetchBtn.textContent = "Checking...";
     requestMeta.textContent = "Requesting /api/info...";
     parsedFields.hidden = true;
 
     setConnectionState(
         "loading",
         "Connecting...",
-        "Calling Backend API",
-        "Nginx is resolving http://backend:3000 via Docker DNS (127.0.0.11)...",
+        "Checking 3-Tier Stack",
+        "Nginx -> Node.js (backend:3000) -> MySQL (mysql:3306)...",
         "Loading"
     );
 
@@ -61,7 +128,7 @@ async function fetchBackendData() {
         requestMeta.textContent = `HTTP ${response.status} (${elapsedMs} ms)`;
 
         const rawText = await response.text();
-        let data;
+        let data = null;
         try {
             data = JSON.parse(rawText);
         } catch {
@@ -73,30 +140,24 @@ async function fetchBackendData() {
                 "error",
                 `Error (${response.status})`,
                 "Backend Unreachable",
-                `Nginx returned HTTP ${response.status} ${response.statusText}. If the containers are on separate Docker networks, Nginx cannot resolve the "backend" hostname.`,
+                `Nginx returned HTTP ${response.status}. Check that frontend and backend share a bridge network.`,
                 `HTTP ${response.status}`
             );
-
             jsonOutput.textContent = JSON.stringify(
-                {
-                    error: true,
-                    status: response.status,
-                    statusText: response.statusText,
-                    reason:
-                        "Frontend could not reach http://backend:3000. Ensure both containers share a custom Docker bridge network.",
-                },
+                { error: true, status: response.status, statusText: response.statusText },
                 null,
                 2
             );
             return;
         }
 
+        const dbConnected = Boolean(data?.database?.connected);
         setConnectionState(
-            "success",
-            "Connected",
-            "Backend Communication Successful",
-            data?.message || "Received a valid JSON response from the Node.js backend.",
-            `HTTP ${response.status} OK`
+            dbConnected ? "success" : "error",
+            dbConnected ? "All 3 Tiers Connected" : "Backend Up / DB Offline",
+            dbConnected ? "3-Tier Stack Healthy" : "MySQL Unreachable From Backend",
+            data?.message || "Received response from backend.",
+            dbConnected ? "HTTP 200 OK" : "DB Offline"
         );
 
         if (data) {
@@ -105,10 +166,11 @@ async function fetchBackendData() {
         } else {
             jsonOutput.textContent = rawText;
         }
+
+        await loadNotes();
     } catch (err) {
         const elapsedMs = Math.round(performance.now() - startedAt);
         requestMeta.textContent = `Network Error (${elapsedMs} ms)`;
-
         setConnectionState(
             "error",
             "Request Failed",
@@ -116,19 +178,49 @@ async function fetchBackendData() {
             err.message || "Could not complete the request to /api/info.",
             "Failed"
         );
-
-        jsonOutput.textContent = JSON.stringify(
-            {
-                error: true,
-                message: err.message,
-            },
-            null,
-            2
-        );
     } finally {
         fetchBtn.disabled = false;
-        fetchBtn.textContent = "Fetch Backend Data";
+        fetchBtn.textContent = "Check Stack Status";
     }
 }
 
+noteForm.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    const message = noteInput.value.trim();
+    if (!message) return;
+
+    saveNoteBtn.disabled = true;
+    try {
+        const response = await fetch("/api/notes", {
+            method: "POST",
+            headers: { "Content-Type": "application/json", Accept: "application/json" },
+            body: JSON.stringify({ message }),
+        });
+        const data = await response.json();
+        if (!response.ok) {
+            notesStatus.textContent = `Save failed: ${data.error || response.status}`;
+            return;
+        }
+        noteInput.value = "";
+        await fetchBackendData();
+    } catch (err) {
+        notesStatus.textContent = `Save failed: ${err.message}`;
+    } finally {
+        saveNoteBtn.disabled = false;
+    }
+});
+
+refreshNotesBtn.addEventListener("click", fetchBackendData);
+
+clearNotesBtn.addEventListener("click", async () => {
+    clearNotesBtn.disabled = true;
+    try {
+        await fetch("/api/notes", { method: "DELETE" });
+        await fetchBackendData();
+    } finally {
+        clearNotesBtn.disabled = false;
+    }
+});
+
 fetchBtn.addEventListener("click", fetchBackendData);
+fetchBackendData();

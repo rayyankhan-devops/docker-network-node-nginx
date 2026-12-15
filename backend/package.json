@@ -1,12 +1,13 @@
 {
   "name": "docker-networking-demo-backend",
   "version": "1.0.0",
-  "description": "Simple Express REST API backend for the Rasa CloudOps 2-tier Docker networking demo",
+  "description": "Express REST API backend with MySQL support for the 3-tier Docker networking & storage demo",
   "main": "server.js",
   "scripts": {
     "start": "node server.js"
   },
   "dependencies": {
-    "express": "^4.21.2"
+    "express": "^4.21.2",
+    "mysql2": "^3.11.5"
   }
 }

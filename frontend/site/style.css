@@ -360,3 +360,80 @@ code {
     line-height: 1.55;
     color: #e2e8f0;
 }
+
+.note-form {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px;
+}
+
+.note-input {
+    flex: 1 1 260px;
+    background: var(--surface-alt);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    color: var(--text);
+    font-size: 14px;
+    padding: 11px 14px;
+    outline: none;
+}
+
+.note-input:focus {
+    border-color: var(--primary);
+}
+
+.btn-secondary,
+.btn-danger {
+    appearance: none;
+    border-radius: 10px;
+    font-size: 14px;
+    font-weight: 600;
+    padding: 11px 16px;
+    cursor: pointer;
+    border: 1px solid var(--border);
+    background: var(--surface-alt);
+    color: var(--text);
+}
+
+.btn-secondary:hover:not(:disabled) {
+    border-color: var(--primary);
+}
+
+.btn-danger {
+    color: var(--error);
+    border-color: rgba(239, 68, 68, 0.35);
+}
+
+.btn-danger:hover:not(:disabled) {
+    background: var(--error-bg);
+}
+
+.storage-hint {
+    font-size: 13px;
+    color: var(--text-muted);
+}
+
+.notes-list {
+    list-style: none;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+}
+
+.note-item {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 12px;
+    padding: 10px 14px;
+    background: var(--surface-alt);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    font-size: 14px;
+}
+
+.note-meta {
+    color: var(--text-muted);
+    font-size: 12px;
+    white-space: nowrap;
+}

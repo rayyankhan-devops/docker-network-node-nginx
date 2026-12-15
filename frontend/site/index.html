@@ -3,53 +3,49 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Docker Networking Demo — Rasa CloudOps</title>
+    <title>3-Tier Docker Networking & Storage Demo — Rasa CloudOps</title>
     <link rel="stylesheet" href="style.css">
 </head>
 <body>
     <main class="dashboard">
         <header class="header">
             <div class="brand-row">
-                <span class="eyebrow">RASA CLOUDOPS &bull; 2-TIER DOCKER NETWORKING</span>
+                <span class="eyebrow">RASA CLOUDOPS &bull; 3-TIER DOCKER NETWORKING &amp; STORAGE</span>
                 <span class="status-pill status-idle" id="connection-badge">
                     <span class="dot"></span>
                     <span id="connection-badge-text">Not Tested Yet</span>
                 </span>
             </div>
-            <h1>Docker Networking Demo</h1>
+            <h1>Docker Networking &amp; Storage Demo</h1>
             <p class="subtitle">
-                Test how an <strong>Nginx frontend</strong> container communicates with an isolated
-                <strong>Node.js backend</strong> container across Docker networks.
+                Test <strong>Nginx (Frontend)</strong> &rarr; <strong>Node.js (Backend)</strong> &rarr;
+                <strong>MySQL (Database)</strong> across Docker bridge networks and persistent volumes.
             </p>
         </header>
 
         <section class="grid">
-            <!-- Frontend Container Card -->
+            <!-- 3-Tier Architecture Card -->
             <article class="card">
                 <div class="card-header">
-                    <h2>Frontend Container</h2>
-                    <span class="tag tag-frontend">Nginx Alpine</span>
+                    <h2>3-Tier Stack</h2>
+                    <span class="tag tag-frontend">Nginx &bull; Node &bull; MySQL</span>
                 </div>
                 <dl class="info-list">
-                    <div class="info-row">
-                        <dt>Serving Role</dt>
-                        <dd>Static UI &amp; Reverse Proxy</dd>
-                    </div>
                     <div class="info-row">
                         <dt>Host Origin</dt>
                         <dd id="frontend-origin">—</dd>
                     </div>
                     <div class="info-row">
-                        <dt>Container Port</dt>
-                        <dd>80 (HTTP)</dd>
-                    </div>
-                    <div class="info-row">
-                        <dt>Proxy Target</dt>
+                        <dt>Frontend &rarr; Backend</dt>
                         <dd><code>/api/ &rarr; http://backend:3000</code></dd>
                     </div>
                     <div class="info-row">
-                        <dt>Docker DNS</dt>
-                        <dd><code>127.0.0.11</code></dd>
+                        <dt>Backend &rarr; Database</dt>
+                        <dd><code>mysql:3306 (demo_db)</code></dd>
+                    </div>
+                    <div class="info-row">
+                        <dt>MySQL Data Path</dt>
+                        <dd><code>/var/lib/mysql</code></dd>
                     </div>
                     <div class="info-row">
                         <dt>Page Loaded</dt>
@@ -58,66 +54,93 @@
                 </dl>
             </article>
 
-            <!-- Backend Connection Status Card -->
+            <!-- Connection Status Card -->
             <article class="card">
                 <div class="card-header">
-                    <h2>Backend Connection</h2>
-                    <span class="tag tag-backend">Express API :3000</span>
+                    <h2>Network &amp; DB Health</h2>
+                    <span class="tag tag-backend">Backend + MySQL</span>
                 </div>
 
                 <div class="status-box status-box-idle" id="status-box" role="status" aria-live="polite">
-                    <div class="status-title" id="status-title">Ready to Test Connection</div>
+                    <div class="status-title" id="status-title">Ready to Test Stack</div>
                     <p class="status-message" id="status-message">
-                        Click <strong>Fetch Backend Data</strong> to send a request to <code>/api/info</code>
-                        through the Nginx reverse proxy.
+                        Click <strong>Check Stack Status</strong> to test Frontend &rarr; Backend &rarr; MySQL.
                     </p>
                 </div>
 
                 <div class="action-row">
                     <button type="button" id="fetch-btn" class="btn-primary">
-                        Fetch Backend Data
+                        Check Stack Status
                     </button>
                     <span class="latency" id="request-meta"></span>
                 </div>
             </article>
         </section>
 
-        <!-- Backend JSON Response Card -->
+        <!-- Persistent Storage Demo (MySQL Notes) -->
+        <section class="card">
+            <div class="card-header">
+                <h2>MySQL Persistent Storage Test (Notes)</h2>
+                <span class="tag tag-neutral" id="notes-count-tag">0 notes</span>
+            </div>
+
+            <form class="note-form" id="note-form">
+                <input
+                    type="text"
+                    id="note-input"
+                    class="note-input"
+                    maxlength="255"
+                    placeholder="Type a note to save in MySQL (e.g., Saved before container delete)..."
+                    required
+                >
+                <button type="submit" id="save-note-btn" class="btn-primary">Save Note</button>
+                <button type="button" id="refresh-notes-btn" class="btn-secondary">Refresh</button>
+                <button type="button" id="clear-notes-btn" class="btn-danger">Clear</button>
+            </form>
+
+            <p class="storage-hint" id="notes-status">
+                Save a note, delete &amp; recreate the <code>mysql</code> container, then click <strong>Refresh</strong> to test Docker volumes.
+            </p>
+
+            <ul class="notes-list" id="notes-list"></ul>
+        </section>
+
+        <!-- Backend + DB JSON Response Card -->
         <section class="card response-card">
             <div class="card-header">
-                <h2>Backend Response</h2>
+                <h2>Live Backend &amp; MySQL Response</h2>
                 <span class="tag tag-neutral" id="response-status-tag">Waiting</span>
             </div>
 
             <div class="parsed-fields" id="parsed-fields" hidden>
                 <div class="field-tile">
-                    <span class="field-label">Application</span>
-                    <span class="field-value" id="resp-app">—</span>
-                </div>
-                <div class="field-tile">
-                    <span class="field-label">Service</span>
-                    <span class="field-value" id="resp-service">—</span>
-                </div>
-                <div class="field-tile">
-                    <span class="field-label">Runtime</span>
-                    <span class="field-value" id="resp-runtime">—</span>
+                    <span class="field-label">Backend Container</span>
+                    <span class="field-value mono" id="resp-hostname">—</span>
                 </div>
                 <div class="field-tile">
                     <span class="field-label">Node.js Version</span>
                     <span class="field-value" id="resp-node">—</span>
                 </div>
                 <div class="field-tile">
-                    <span class="field-label">Backend Container ID</span>
-                    <span class="field-value mono" id="resp-hostname">—</span>
+                    <span class="field-label">MySQL Status</span>
+                    <span class="field-value" id="resp-db-status">—</span>
                 </div>
                 <div class="field-tile">
-                    <span class="field-label">Timestamp</span>
-                    <span class="field-value mono" id="resp-timestamp">—</span>
+                    <span class="field-label">MySQL Host</span>
+                    <span class="field-value mono" id="resp-db-host">—</span>
+                </div>
+                <div class="field-tile">
+                    <span class="field-label">MySQL Version</span>
+                    <span class="field-value" id="resp-db-version">—</span>
+                </div>
+                <div class="field-tile">
+                    <span class="field-label">Saved Notes</span>
+                    <span class="field-value" id="resp-note-count">—</span>
                 </div>
             </div>
 
             <pre class="json-viewer" id="json-output">{
-  "hint": "Click 'Fetch Backend Data' to inspect the live response from /api/info"
+  "hint": "Click 'Check Stack Status' to inspect live data from /api/info"
 }</pre>
         </section>
     </main>

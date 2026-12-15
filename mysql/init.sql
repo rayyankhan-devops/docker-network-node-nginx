@@ -1,0 +1,12 @@
+CREATE DATABASE IF NOT EXISTS demo_db;
+USE demo_db;
+
+CREATE TABLE IF NOT EXISTS notes (
+  id INT AUTO_INCREMENT PRIMARY KEY,
+  message VARCHAR(255) NOT NULL,
+  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+
+INSERT INTO notes (message)
+SELECT 'Initial seed row from mysql/init.sql'
+WHERE NOT EXISTS (SELECT 1 FROM notes);
