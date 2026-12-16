@@ -12,6 +12,7 @@ const DB_CONFIG = {
   user: process.env.DB_USER || "demo",
   password: process.env.DB_PASSWORD || "demo123",
   database: process.env.DB_NAME || "demo_db",
+  allowPublicKeyRetrieval: true,
   connectTimeout: 3000,
   waitForConnections: true,
   connectionLimit: 5,
@@ -154,6 +155,13 @@ app.delete("/api/notes", async (req, res) => {
   }
 });
 
-app.listen(PORT, HOST, () => {
+const server = app.listen(PORT, HOST, () => {
   console.log(`Backend API listening on http://${HOST}:${PORT}`);
 });
+
+function shutdown() {
+  server.close(() => process.exit(0));
+}
+
+process.on("SIGTERM", shutdown);
+process.on("SIGINT", shutdown);

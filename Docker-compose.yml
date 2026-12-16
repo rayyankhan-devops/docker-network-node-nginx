@@ -1,0 +1,59 @@
+services:
+  mysql:
+    build: ./mysql
+    image: mysql:v1-demo
+    container_name: mysql
+    restart: always
+    ports:
+      - "3306:3306"
+    networks:
+      - backend-net
+    volumes:
+      - mysql_data:/var/lib/mysql
+    healthcheck:
+      test: ["CMD", "mysqladmin","ping","-h","127.0.0.1"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  backend:
+    build: ./backend
+    image: backend:v1-demo
+    container_name: backend
+    networks:
+      - backend-net
+      - frontend-net
+    restart: always
+    environment:
+      - DB_HOST=mysql
+      - DB_USER=demo
+      - DB_PASSWORD=demo123
+      - DB_NAME=demo_db
+    ports:
+      - "3000:3000"
+    depends_on:
+      mysql:
+        condition: service_healthy
+
+  frontend:
+    build: ./frontend
+    container_name: frontend
+    image: frontend:v1-demo
+    restart: always
+    ports:
+      - "8080:80"
+    networks:
+      - frontend-net
+    depends_on:
+      backend:
+        condition: service_started
+
+
+volumes:
+  mysql_data:
+
+networks:
+  frontend-net:
+    driver: bridge
+  backend-net:
+    driver: bridge
